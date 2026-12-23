@@ -94,7 +94,7 @@ Run this from the project root, because the saved pipeline uses the `sqli_detect
 import joblib
 
 pipeline = joblib.load("data/processed/models/final_pipeline.joblib")
-pipeline.predict(["admin' OR '1'='1' --"])   # 1 = attack, 0 = benign
+pipeline.predict(["admin' OR '1'='1' --"])  # 1 = attack, 0 = benign
 ```
 
 Only load `.joblib` files that you created yourself: this format can execute code.
