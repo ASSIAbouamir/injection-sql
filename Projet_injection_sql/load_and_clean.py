@@ -8,19 +8,13 @@ from pathlib import Path
 
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allows running the script directly
+
+from sqli_detector.data import deduplicate, normalize_label  # noqa: E402
+
 OUT_DIR = Path("data/processed")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 OUT_FILE = OUT_DIR / "cleaned_data.csv"
-
-
-# nettoyage basique
-def clean_text(text: str) -> str:
-    if not isinstance(text, str):
-        return ""
-    text = text.replace('"', " ").replace("'", " ")
-    text = re.sub(r"\s+", " ", text)
-    text = re.sub(r"[^\x20-\x7E]", "", text)
-    return text.strip().lower()
 
 
 # heuristique pour trouver colonnes Sentence/Label si noms différents
@@ -59,22 +53,6 @@ def find_columns(df: pd.DataFrame):
             ):
                 label_col = cand
     return sent_col, label_col
-
-
-def normalize_label(x):
-    if pd.isna(x):
-        return None
-    s = str(x).strip().lower()
-    if s in ("1", "true", "attack", "sqli", "malicious", "yes", "pos"):
-        return 1
-    if s in ("0", "false", "benign", "normal", "no", "neg"):
-        return 0
-    # numeric fallback
-    try:
-        v = float(s)
-        return 1 if v != 0 else 0
-    except Exception:
-        return None
 
 
 def load_csv_robust(path: Path):
@@ -118,24 +96,21 @@ def main(argv=None):
         sys.exit(1)
     print(f"[INFO] Colonne texte détectée: '{sent_col}' ; Colonne label détectée: '{label_col}'")
 
-    data = pd.DataFrame()
-    data["Sentence"] = df[sent_col].astype(str).fillna("").map(clean_text)
+    if label_col is None:
+        print("[ERROR] Aucune colonne label détectée : impossible d'entraîner un modèle supervisé.")
+        sys.exit(1)
 
-    if label_col:
-        data["Label"] = df[label_col].map(normalize_label)
-    else:
-        data["Label"] = None
-
-    # Si labels manquants, on met 0 par défaut (ou tu peux changer)
-    data["Label"] = data["Label"].fillna(0).astype(int)
-
-    # drop empty sentences
+    # Le texte est gardé tel quel : la normalisation est faite par le vectoriseur.
+    data = pd.DataFrame({"Sentence": df[sent_col], "Label": df[label_col].map(normalize_label)})
     before = len(data)
-    data = data[data["Sentence"].str.strip().astype(bool)]
-    data = data.drop_duplicates(subset=["Sentence"])
-    after = len(data)
+    data = data.dropna(subset=["Sentence", "Label"])
+    unlabeled = before - len(data)
+    data["Label"] = data["Label"].astype(int)
+    labeled = len(data)
+    data = deduplicate(data)
     print(
-        f"[INFO] Lignes initiales: {before} -> après nettoyage et dedup: {after} (removed {before - after})"
+        f"[INFO] Lignes initiales: {before} | sans texte ou label lisible: {unlabeled} | "
+        f"doublons, vides ou labels contradictoires: {labeled - len(data)} | gardées: {len(data)}"
     )
 
     data.to_csv(OUT_FILE, index=False)

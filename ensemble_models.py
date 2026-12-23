@@ -10,41 +10,14 @@ import json
 from pathlib import Path
 
 import joblib
-import numpy as np
 from sklearn.ensemble import StackingClassifier, VotingClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
-    accuracy_score,
     confusion_matrix,
-    f1_score,
-    precision_score,
-    recall_score,
-    roc_auc_score,
 )
 from sklearn.pipeline import Pipeline
 
-
-def load_split(path):
-    obj = joblib.load(path)
-    if isinstance(obj, dict):
-        return obj["X_train"], obj["X_test"], np.array(obj["y_train"]), np.array(obj["y_test"])
-    raise ValueError("split_tfidf.joblib should be a dict with X_train,X_test,y_train,y_test")
-
-
-def basic_metrics(y_true, y_pred, y_proba=None):
-    m = {}
-    m["accuracy"] = float(accuracy_score(y_true, y_pred))
-    m["precision"] = float(precision_score(y_true, y_pred, zero_division=0))
-    m["recall"] = float(recall_score(y_true, y_pred, zero_division=0))
-    m["f1"] = float(f1_score(y_true, y_pred, zero_division=0))
-    if y_proba is not None:
-        try:
-            m["roc_auc"] = float(roc_auc_score(y_true, y_proba))
-        except Exception:
-            m["roc_auc"] = None
-    else:
-        m["roc_auc"] = None
-    return m
+from sqli_detector.evaluation import basic_metrics, load_split
 
 
 def main():

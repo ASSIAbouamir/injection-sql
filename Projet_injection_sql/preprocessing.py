@@ -4,6 +4,7 @@ import json
 import logging
 import random
 import re
+import sys
 from collections import Counter
 from pathlib import Path
 
@@ -11,7 +12,11 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.model_selection import train_test_split
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # allows running the script directly
+
+from sqli_detector.data import deduplicate, normalize_label, split_then_balance  # noqa: E402
+from sqli_detector.text import normalize_payload  # noqa: E402
 
 # Logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -79,73 +84,6 @@ def detect_columns(df: pd.DataFrame):
     return sent_col, label_col
 
 
-def normalize_label(x):
-    if pd.isna(x):
-        return None
-    s = str(x).strip().lower()
-    if s in ("1", "true", "attack", "sqli", "malicious", "yes", "pos"):
-        return 1
-    if s in ("0", "false", "benign", "normal", "no", "neg"):
-        return 0
-    try:
-        v = float(s)
-        return 1 if v != 0 else 0
-    except:
-        return None
-
-
-# Advanced cleaning tailored for SQL payloads
-def advanced_clean(text: str) -> str:
-    if text is None:
-        return ""
-    s = str(text)
-    # decode common URL encodings (kept lightweight)
-    try:
-        s = re.sub(r"%0a|%0d|%0A|%0D", " ", s)
-        s = re.sub(r"%20", " ", s)
-    except Exception:
-        pass
-    # remove SQL comments (line and block)
-    s = re.sub(r"--.*?(\n|$)", " ", s, flags=re.MULTILINE)
-    s = re.sub(r"/\*.*?\*/", " ", s, flags=re.DOTALL)
-    # remove non-printable characters
-    s = re.sub(r"[^\x20-\x7E]", " ", s)
-    # unify spacing
-    s = re.sub(r"\s+", " ", s)
-    # remove excessive punctuation runs but keep meaningful ones
-    s = re.sub(r"([^\w\s])\1{2,}", r"\1", s)  # compress repeated punctuation
-    s = s.strip().lower()
-    return s
-
-
-# Simple balancing helpers
-def oversample_minority(df: pd.DataFrame, label_col="Label", seed=42):
-    counts = df[label_col].value_counts()
-    if len(counts) < 2:
-        log.warning("Only one class present; skipping oversample.")
-        return df
-    max_n = counts.max()
-    parts = []
-    for lab in counts.index:
-        sub = df[df[label_col] == lab]
-        if len(sub) < max_n:
-            sub = sub.sample(max_n, replace=True, random_state=seed)
-        parts.append(sub)
-    out = pd.concat(parts).sample(frac=1, random_state=seed).reset_index(drop=True)
-    return out
-
-
-def undersample_majority(df: pd.DataFrame, label_col="Label", seed=42):
-    counts = df[label_col].value_counts()
-    if len(counts) < 2:
-        log.warning("Only one class present; skipping undersample.")
-        return df
-    min_n = counts.min()
-    parts = [df[df[label_col] == lab].sample(min_n, random_state=seed) for lab in counts.index]
-    out = pd.concat(parts).sample(frac=1, random_state=seed).reset_index(drop=True)
-    return out
-
-
 # -------------------------
 # Main
 # -------------------------
@@ -157,8 +95,8 @@ def main(argv=None):
     parser.add_argument(
         "--balance",
         choices=["none", "oversample", "undersample"],
-        default="oversample",
-        help="Rebalance strategy (default: oversample recommended)",
+        default="none",
+        help="Resampling of the training part only (default: none, models use class weights)",
     )
     parser.add_argument(
         "--analyzer", choices=["char", "word"], default="char", help="TF-IDF analyzer (default: char)"
@@ -184,54 +122,21 @@ def main(argv=None):
     sent_col, label_col = detect_columns(df_raw)
     log.info(f"Using text column: '{sent_col}' ; label column: '{label_col}'")
 
-    # Build working df
-    df = pd.DataFrame()
-    df["Sentence"] = df_raw[sent_col].fillna("").astype(str).map(advanced_clean)
-    if label_col:
-        df["Label"] = df_raw[label_col].map(normalize_label)
-    else:
-        df["Label"] = None
+    if label_col is None:
+        log.error("No label column found; supervised training is not possible.")
+        return
 
-    # fallback: label heuristic using patterns (only if no labels present)
-    if df["Label"].isna().sum() > 0:
-        log.info(
-            "Some labels are missing; filling NULLs with 0 and/or using heuristic not applied by default."
-        )
-
-    # fill remaining null labels with 0 (conservative)
-    df["Label"] = df["Label"].fillna(0).astype(int)
-
-    # drop empty & duplicates
+    df = pd.DataFrame({"Sentence": df_raw[sent_col], "Label": df_raw[label_col].map(normalize_label)})
     before = len(df)
-    df = df[df["Sentence"].str.strip().astype(bool)]
-    df = df.drop_duplicates(subset=["Sentence"])
+    df = df.dropna()
+    df["Label"] = df["Label"].astype(int)
+    df = deduplicate(df)
     after = len(df)
-    log.info(f"After cleaning dedup: {before} -> {after} rows (removed {before - after})")
+    log.info(f"After cleaning and dedup: {before} -> {after} rows (removed {before - after})")
+    log.info(f"Label distribution: {Counter(df['Label'].tolist())}")
 
-    # Basic stats
-    counts = Counter(df["Label"].tolist())
-    total = len(df)
-    log.info(f"Label distribution: {counts} (total={total})")
-
-    # Optional balancing
-    if args.balance == "oversample":
-        df = oversample_minority(df, label_col="Label", seed=args.seed)
-        log.info(f"After oversample distribution: {Counter(df['Label'].tolist())}")
-    elif args.balance == "undersample":
-        df = undersample_majority(df, label_col="Label", seed=args.seed)
-        log.info(f"After undersample distribution: {Counter(df['Label'].tolist())}")
-    else:
-        log.info("No balancing applied.")
-
-    # Train/Test split (stratified if possible)
-    strat = df["Label"] if df["Label"].nunique() > 1 else None
-    try:
-        train_df, test_df = train_test_split(
-            df, test_size=args.test_size, random_state=args.seed, stratify=strat
-        )
-    except Exception as e:
-        log.warning(f"Stratified split failed ({e}); using simple split.")
-        train_df, test_df = train_test_split(df, test_size=args.test_size, random_state=args.seed)
+    train_df, test_df = split_then_balance(df, test_size=args.test_size, balance=args.balance, seed=args.seed)
+    log.info(f"Train distribution ({args.balance}): {Counter(train_df['Label'].tolist())}")
 
     # Ensure output directory
     out_dir = Path("data") / "processed"
@@ -247,7 +152,10 @@ def main(argv=None):
 
     # TF-IDF vectorization (recommended: char ngrams)
     vectorizer = TfidfVectorizer(
-        analyzer=args.analyzer, ngram_range=(args.ngram_min, args.ngram_max), max_features=args.max_features
+        preprocessor=normalize_payload,
+        analyzer=args.analyzer,
+        ngram_range=(args.ngram_min, args.ngram_max),
+        max_features=args.max_features,
     )
     X_train = vectorizer.fit_transform(train_df["Sentence"].astype(str).tolist())
     X_test = vectorizer.transform(test_df["Sentence"].astype(str).tolist())

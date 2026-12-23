@@ -228,7 +228,7 @@ def class_token_diffs(df: pd.DataFrame, out_dir: Path, top_n=50, save_plots: boo
         return None
 
     cv = CountVectorizer(analyzer="char", ngram_range=(3, 5), max_features=10000)
-    X = cv.fit_transform(df["Sentence"].astype(str).tolist())
+    cv.fit_transform(df["Sentence"].astype(str).tolist())
     names = np.array(cv.get_feature_names_out())
     sums0 = np.asarray(cv.transform(df0["Sentence"].astype(str).tolist()).sum(axis=0)).ravel()
     sums1 = np.asarray(cv.transform(df1["Sentence"].astype(str).tolist()).sum(axis=0)).ravel()
@@ -300,7 +300,6 @@ def clustering_and_embedding(
     plt.show()
 
     # save top terms per cluster
-    centroids = kmeans.cluster_centers_
     # map centroids back to features via svd.components_ pseudo-inverse (approx)
     # Instead get top terms by average tf-idf in cluster
     cluster_terms = {}

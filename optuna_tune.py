@@ -21,6 +21,8 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score, make_scorer
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 
+from sqli_detector.evaluation import load_split
+
 # optional xgboost
 try:
     from xgboost import XGBClassifier
@@ -28,13 +30,6 @@ try:
     HAS_XGB = True
 except Exception:
     HAS_XGB = False
-
-
-def load_split(path):
-    obj = joblib.load(path)
-    if isinstance(obj, dict):
-        return obj["X_train"], obj["X_test"], np.array(obj["y_train"]), np.array(obj["y_test"])
-    raise ValueError("split_tfidf.joblib should be a dict with X_train,X_test,y_train,y_test")
 
 
 def cv_score_estimator(est, X, y, cv=5):
@@ -45,7 +40,7 @@ def cv_score_estimator(est, X, y, cv=5):
 
 
 def objective_lr(trial, X, y):
-    C = trial.suggest_loguniform("C", 1e-5, 1e2)
+    C = trial.suggest_float("C", 1e-5, 1e2, log=True)
     penalty = trial.suggest_categorical("penalty", ["l1", "l2"])
     solver = "saga"  # supports l1/l2
     class_weight = trial.suggest_categorical("class_weight", [None, "balanced"])
@@ -76,7 +71,7 @@ def objective_rf(trial, X, y):
 def objective_xgb(trial, X, y):
     n_estimators = trial.suggest_categorical("n_estimators", [100, 200, 400])
     max_depth = trial.suggest_int("max_depth", 3, 10)
-    learning_rate = trial.suggest_loguniform("learning_rate", 0.01, 0.3)
+    learning_rate = trial.suggest_float("learning_rate", 0.01, 0.3, log=True)
     subsample = trial.suggest_float("subsample", 0.5, 1.0)
     colsample_bytree = trial.suggest_float("colsample_bytree", 0.4, 1.0)
     scale_pos_weight = trial.suggest_categorical("scale_pos_weight", [1, 5, 10])
@@ -87,7 +82,6 @@ def objective_xgb(trial, X, y):
         subsample=subsample,
         colsample_bytree=colsample_bytree,
         scale_pos_weight=scale_pos_weight,
-        use_label_encoder=False,
         eval_metric="logloss",
         n_jobs=-1,
         random_state=42,
@@ -136,7 +130,6 @@ def train_best_from_params(model_name, best_params, X_train, y_train):
             subsample=float(best_params.get("subsample")),
             colsample_bytree=float(best_params.get("colsample_bytree")),
             scale_pos_weight=int(best_params.get("scale_pos_weight")),
-            use_label_encoder=False,
             eval_metric="logloss",
             n_jobs=-1,
             random_state=42,
