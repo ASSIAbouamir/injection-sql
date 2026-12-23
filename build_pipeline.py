@@ -4,10 +4,12 @@ build_pipeline.py
 Combine TF-IDF vectorizer and best model into a single pipeline.
 """
 
-import joblib
 import json
 from pathlib import Path
+
+import joblib
 from sklearn.pipeline import Pipeline
+
 
 def main():
     models_dir = Path("data/processed/models")
@@ -16,7 +18,7 @@ def main():
     if not report_path.exists():
         raise FileNotFoundError(f"Training report not found: {report_path}")
 
-    with open(report_path, "r", encoding="utf-8") as f:
+    with open(report_path, encoding="utf-8") as f:
         report = json.load(f)
 
     selected_model_file = Path(report["selected_model_file"])
@@ -29,17 +31,14 @@ def main():
         vect_path = Path("data/processed/tfidf_vectorizer.joblib")
     if not vect_path.exists():
         raise FileNotFoundError("tfidf_vectorizer.joblib non trouvé.")
-    
+
     print("[INFO] Loading TF-IDF vectorizer and selected model...")
     vectorizer = joblib.load(vect_path)
     model = joblib.load(selected_model_file)
 
     # Créer le pipeline
     print("[INFO] Creating pipeline...")
-    pipeline = Pipeline([
-        ("tfidf", vectorizer),
-        ("clf", model)
-    ])
+    pipeline = Pipeline([("tfidf", vectorizer), ("clf", model)])
 
     # Sauvegarder le pipeline complet
     out_path = models_dir / "final_pipeline.joblib"
@@ -50,6 +49,7 @@ def main():
     print(">>> import joblib")
     print(">>> pipeline = joblib.load('data/processed/models/final_pipeline.joblib')")
     print(">>> pipeline.predict(['Exemple de texte à classifier'])")
+
 
 if __name__ == "__main__":
     main()

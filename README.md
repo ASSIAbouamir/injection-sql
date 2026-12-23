@@ -131,7 +131,7 @@ pipeline = joblib.load("data/processed/models/final_pipeline.joblib")
 payloads = [
     "SELECT * FROM users WHERE id = 12",
     "SELECT * FROM users WHERE id = 1 OR 1=1 --",
-    "admin' OR '1'='1"
+    "admin' OR '1'='1",
 ]
 
 # Prédictions

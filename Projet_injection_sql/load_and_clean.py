@@ -1,24 +1,27 @@
 #!/usr/bin/env python3
 # clean_data.py
 
-import pandas as pd
-import re
-from pathlib import Path
 import argparse
+import re
 import sys
+from pathlib import Path
+
+import pandas as pd
 
 OUT_DIR = Path("data/processed")
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 OUT_FILE = OUT_DIR / "cleaned_data.csv"
 
+
 # nettoyage basique
 def clean_text(text: str) -> str:
     if not isinstance(text, str):
         return ""
-    text = text.replace('"', ' ').replace("'", " ")
+    text = text.replace('"', " ").replace("'", " ")
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"[^\x20-\x7E]", "", text)
     return text.strip().lower()
+
 
 # heuristique pour trouver colonnes Sentence/Label si noms différents
 def find_columns(df: pd.DataFrame):
@@ -49,17 +52,22 @@ def find_columns(df: pd.DataFrame):
             cand = df.columns[1]
             # if values look like 0/1 or numeric, accept
             sample = df[cand].dropna().astype(str).head(100).tolist()
-            if all(re.match(r"^\s*\d+(\.\d+)?\s*$", s) or s.strip().lower() in ("true","false","yes","no","attack","sqli","benign","normal") for s in sample):
+            if all(
+                re.match(r"^\s*\d+(\.\d+)?\s*$", s)
+                or s.strip().lower() in ("true", "false", "yes", "no", "attack", "sqli", "benign", "normal")
+                for s in sample
+            ):
                 label_col = cand
     return sent_col, label_col
+
 
 def normalize_label(x):
     if pd.isna(x):
         return None
     s = str(x).strip().lower()
-    if s in ("1","true","attack","sqli","malicious","yes","pos"):
+    if s in ("1", "true", "attack", "sqli", "malicious", "yes", "pos"):
         return 1
-    if s in ("0","false","benign","normal","no","neg"):
+    if s in ("0", "false", "benign", "normal", "no", "neg"):
         return 0
     # numeric fallback
     try:
@@ -67,6 +75,7 @@ def normalize_label(x):
         return 1 if v != 0 else 0
     except Exception:
         return None
+
 
 def load_csv_robust(path: Path):
     # essaye plusieurs façons de lire pour être robuste
@@ -82,14 +91,21 @@ def load_csv_robust(path: Path):
         print(f"[ERROR] Impossible de lire le CSV: {e}")
         raise
 
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Nettoie CSV SQLi et produit data/processed/cleaned_data.csv")
-    parser.add_argument("input", nargs="?", default="SQLiV3.csv", help="Chemin vers le CSV brut (par défaut: SQLiV3.csv)")
+    parser = argparse.ArgumentParser(
+        description="Nettoie CSV SQLi et produit data/processed/cleaned_data.csv"
+    )
+    parser.add_argument(
+        "input", nargs="?", default="SQLiV3.csv", help="Chemin vers le CSV brut (par défaut: SQLiV3.csv)"
+    )
     args = parser.parse_args(argv)
 
     path = Path(args.input)
     if not path.exists():
-        print(f"[ERROR] Le fichier {path} n'existe pas. Donne le chemin correct ou place le CSV dans le dossier courant.")
+        print(
+            f"[ERROR] Le fichier {path} n'existe pas. Donne le chemin correct ou place le CSV dans le dossier courant."
+        )
         sys.exit(1)
 
     print(f"[INFO] Lecture de {path}")
@@ -118,10 +134,13 @@ def main(argv=None):
     data = data[data["Sentence"].str.strip().astype(bool)]
     data = data.drop_duplicates(subset=["Sentence"])
     after = len(data)
-    print(f"[INFO] Lignes initiales: {before} -> après nettoyage et dedup: {after} (removed {before-after})")
+    print(
+        f"[INFO] Lignes initiales: {before} -> après nettoyage et dedup: {after} (removed {before - after})"
+    )
 
     data.to_csv(OUT_FILE, index=False)
     print(f"[✅] Nettoyage terminé. Fichier sauvegardé: {OUT_FILE}")
+
 
 if __name__ == "__main__":
     main()
