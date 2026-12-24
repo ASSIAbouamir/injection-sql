@@ -1,144 +1,138 @@
-# Détection d'Injections SQL (SQLi) par Machine Learning
+# SQL Injection Detection with Machine Learning
 
-Ce projet implémente un pipeline complet d'apprentissage automatique (Machine Learning) pour classifier et détecter des requêtes SQL malveillantes (injections SQL) à partir de payloads de requêtes. Le projet couvre le nettoyage des données, l'analyse exploratoire, le traitement de texte (TF-IDF), l'optimisation des hyperparamètres (Optuna) et la création de modèles d'ensemble (Voting & Stacking).
+[![CI](https://github.com/ASSIAbouamir/injection-sql/actions/workflows/ci.yml/badge.svg)](https://github.com/ASSIAbouamir/injection-sql/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.10%2B-blue)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-pipeline-orange)
 
----
+A complete scikit-learn pipeline that classifies text payloads as **benign** or **SQL injection**, from raw CSV to an interactive demo. [Version française](README.fr.md)
 
-## 🚀 Architecture du Pipeline
+- [Why this project](#why-this-project)
+- [How it works](#how-it-works)
+- [Quick start](#quick-start)
+- [Evaluation protocol](#evaluation-protocol)
+- [Limitations](#limitations)
 
-Le projet est structuré en plusieurs modules exécutables dans un ordre logique :
+## Why this project
+
+SQL injection lets an attacker change a database query through user input. Fixed rules miss variants of known attacks. This project tests how far character patterns and classical models can go, with an evaluation designed to avoid overly optimistic scores.
+
+**Features**
+
+- Character n-gram TF-IDF (3 to 6 characters), which captures quotes, comments and operators
+- Logistic Regression, Random Forest and XGBoost, tuned by random search or Optuna
+- Soft voting and stacking ensembles
+- One exported pipeline that accepts raw text
+- Streamlit demo, with a rule-based fallback when no model has been trained
+
+## How it works
 
 ```mermaid
-graph TD
-    A[SQLiV3.csv] --> B[load_and_clean.py]
-    B --> C[cleaned_data.csv]
-    C --> D[exploratory_analysis.py]
-    C --> E[preprocessing.py]
-    E --> F[split_tfidf.joblib]
-    F --> G[train_and_tune.py]
-    F --> H[optuna_tune.py]
-    H --> I[ensemble_models.py]
-    I --> J[Voting & Stacking Pipelines]
-    G --> K[build_pipeline.py]
-    K --> L[final_pipeline.joblib]
+flowchart LR
+    A[SQLiV3.csv] --> B[Read labels<br/>remove duplicates]
+    B --> C[Stratified split]
+    C --> D[Training set]
+    C --> E[Test set]
+    D --> F[TF-IDF + model tuning<br/>5-fold cross-validation]
+    F --> G[Best model by CV F1]
+    G --> H[final_pipeline.joblib]
+    E --> I[Final metrics]
+    G --> I
+    H --> J[Streamlit demo]
 ```
 
-### 1. Préparation & Analyse des Données
-*   **[load_and_clean.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/Projet_injection_sql/load_and_clean.py)** : Charge le jeu de données brut (`SQLiV3.csv`), identifie automatiquement les colonnes de texte et de labels, nettoie les caractères non imprimables, normalise les labels (0 pour sain, 1 pour attaque) et supprime les doublons.
-*   **[exploratory_analysis.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/Projet_injection_sql/exploratory_analysis.py)** : Génère des statistiques textuelles (longueur des requêtes, entropie de Shannon, n-grams de caractères) et effectue un clustering K-Means pour visualiser les groupes de structures SQL.
+| Path | Role |
+| --- | --- |
+| `sqli_detector/` | Shared code: text normalisation, data splitting, metrics, demo rules |
+| `Projet_injection_sql/load_and_clean.py` | Reads the raw CSV and writes `cleaned_data.csv` |
+| `Projet_injection_sql/exploratory_analysis.py` | Lengths, entropy, n-grams, clustering |
+| `Projet_injection_sql/preprocessing.py` | Train/test split and TF-IDF |
+| `train_and_tune.py` | Random search and model selection |
+| `optuna_tune.py`, `ensemble_models.py` | Optuna search, then voting and stacking |
+| `build_pipeline.py` | Exports the final pipeline |
+| `demo_app.py` | Streamlit demo |
+| `tests/` | Unit tests and an end-to-end run on artificial data |
 
-### 2. Prétraitement & Vectorisation
-*   **[preprocessing.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/Projet_injection_sql/preprocessing.py)** : Sépare les données en ensembles d'entraînement et de test stratifiés, applique des techniques de rééquilibrage de classes si nécessaire, et ajuste un vectoriseur TF-IDF au niveau des caractères (n-grams de 3 à 6 caractères) pour capturer les signatures syntaxiques des injections SQL.
+## Quick start
 
-### 3. Entraînement & Optimisation
-*   **[train_and_tune.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/train_and_tune.py)** : Entraîne des modèles de base (Régression Logistique, Forêt Aléatoire, XGBoost) avec une recherche aléatoire (`RandomizedSearchCV`) et calibre les probabilités prédites.
-*   **[optuna_tune.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/optuna_tune.py)** : Utilise l'optimiseur **Optuna** pour trouver les hyperparamètres maximisant le score F1.
-*   **[ensemble_models.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/ensemble_models.py)** : Combine les meilleurs classificateurs optimisés par Optuna dans un **VotingClassifier** (vote soft) et un **StackingClassifier** (avec un méta-apprenant de Régression Logistique).
-
-### 4. Déploiement
-*   **[build_pipeline.py](file:///c:/Users/utiliser/Downloads/injection-sql-main/injection-sql-main/build_pipeline.py)** : Assemble le vectoriseur TF-IDF et le meilleur modèle entraîné dans un unique objet `Pipeline` Scikit-Learn exportable pour utilisation directe en production.
-
----
-
-## 🛠️ Installation et Configuration
-
-1. **Cloner le dépôt** :
-   ```bash
-   git clone https://github.com/votre-username/injection-sql.git
-   cd injection-sql
-   ```
-
-2. **Créer et activer un environnement virtuel** :
-   ```bash
-   python -m venv .venv
-   # Sur Windows:
-   .venv\Scripts\activate
-   # Sur macOS/Linux:
-   source .venv/bin/activate
-   ```
-
-3. **Installer les dépendances** :
-   ```bash
-   pip install -r requirements.txt
-   ```
-
----
-
-## 💻 Guide d'Utilisation
-
-### Étape 1 : Nettoyer le jeu de données
-Placez votre fichier `SQLiV3.csv` à la racine ou dans le dossier `Projet_injection_sql/` puis lancez :
 ```bash
-python Projet_injection_sql/load_and_clean.py
-```
-Le fichier nettoyé sera sauvegardé sous `data/processed/cleaned_data.csv`.
-
-### Étape 2 : Lancer l'analyse exploratoire
-```bash
-python Projet_injection_sql/exploratory_analysis.py
-```
-Les graphiques et rapports statistiques seront générés dans `data/processed/analysis/`.
-
-### Étape 3 : Effectuer le prétraitement et la vectorisation TF-IDF
-```bash
-python Projet_injection_sql/preprocessing.py
-```
-Cela produit le fichier vectorisé `data/processed/split_tfidf.joblib`.
-
-### Étape 4 : Entraîner et optimiser les modèles
-Vous pouvez utiliser la recherche aléatoire rapide :
-```bash
-python train_and_tune.py
-```
-Ou lancer l'optimisation fine avec Optuna :
-```bash
-python optuna_tune.py --n_trials 60
+git clone https://github.com/ASSIAbouamir/injection-sql.git
+cd injection-sql
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
 ```
 
-### Étape 5 : Créer les modèles d'ensemble
-Combinez les modèles entraînés par Optuna pour de meilleures performances :
-```bash
-python ensemble_models.py
-```
+Try the demo right away, without training:
 
-### Étape 6 : Exporter le pipeline de production
-```bash
-python build_pipeline.py
-```
-Le pipeline complet est sauvegardé sous `data/processed/models/final_pipeline.joblib`.
-
-### Étape 7 : Lancer l'interface de démo interactive
-Vous pouvez lancer une application web interactive pour tester les payloads SQLi en temps réel :
 ```bash
 streamlit run demo_app.py
 ```
-*Note : Si le modèle de Machine Learning n'est pas encore entraîné localement, l'application basculera automatiquement sur un détecteur heuristique par défaut afin de rester immédiatement utilisable.*
 
----
+### Train the model
 
+The dataset is **SQLiV3** by Syed Saqlain Hussain, published on Kaggle. It is not included here. Download it, place `SQLiV3.csv` in the project root, then run:
 
-## 🔮 Exemple d'utilisation en Production
+```bash
+python Projet_injection_sql/load_and_clean.py
+python Projet_injection_sql/preprocessing.py
+python train_and_tune.py
+python build_pipeline.py
+```
 
-Une fois le pipeline exporté, vous pouvez charger le fichier `.joblib` et prédire directement si une requête est saine (0) ou malveillante (1) :
+Optional ensembles:
+
+```bash
+python optuna_tune.py --n_trials 60
+python ensemble_models.py
+```
+
+### Use the exported pipeline
+
+Run this from the project root, because the saved pipeline uses the `sqli_detector` package:
 
 ```python
 import joblib
 
-# Charger le pipeline final
 pipeline = joblib.load("data/processed/models/final_pipeline.joblib")
-
-# Requêtes à tester
-payloads = [
-    "SELECT * FROM users WHERE id = 12",
-    "SELECT * FROM users WHERE id = 1 OR 1=1 --",
-    "admin' OR '1'='1"
-]
-
-# Prédictions
-predictions = pipeline.predict(payloads)
-proba = pipeline.predict_proba(payloads)[:, 1]
-
-for query, pred, prob in zip(payloads, predictions, proba):
-    status = "MALICIEUX (SQLi)" if pred == 1 else "SAIN"
-    print(f"Requête : {query}\nStatut : {status} (Probabilité d'attaque : {prob:.4f})\n")
+pipeline.predict(["admin' OR '1'='1' --"])  # 1 = attack, 0 = benign
 ```
+
+Only load `.joblib` files that you created yourself: this format can execute code.
+
+## Evaluation protocol
+
+1. Rows without a readable label are removed, not counted as benign.
+2. Duplicates are removed after normalisation, and payloads with contradictory labels are dropped.
+3. Data is split 80/20 **before** any resampling, so no test payload is seen during training.
+4. The model is chosen by cross-validation F1 on the training set. The test set is used only for the final report.
+5. Precision, recall, F1, ROC AUC and the confusion matrix are saved in `data/processed/models/training_report.json`.
+
+**Results:** no verified score is published yet. Earlier versions resampled the data before splitting it, which placed copies of the same attacks in both sets. Scores from those versions should not be used.
+
+## Limitations
+
+- Trained on one public dataset; behaviour on real traffic is unknown.
+- Very similar payloads, differing by a number for example, can still fall on both sides of the split.
+- An attacker can craft payloads to avoid the model.
+- This is a study project. Parameterised queries remain the right protection against SQL injection.
+
+## Development
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+ruff check . && ruff format --check .
+pytest
+```
+
+## Roadmap
+
+- [ ] Retrain on SQLiV3 and publish the verified metrics
+- [ ] Test on a second dataset
+- [ ] Group similar payloads before splitting
+- [ ] Measure robustness to obfuscated attacks
+
+## Author
+
+**Assia Bouamir** · [GitHub](https://github.com/ASSIAbouamir) · [LinkedIn](https://www.linkedin.com/in/assiabouamir)
+
+Released under the [MIT License](LICENSE).

@@ -4,36 +4,21 @@ ensemble_models.py
 Charge les meilleurs modèles (optuna) et construit VotingClassifier & StackingClassifier,
 évalue sur le test set et sauvegarde pipelines finaux (incluant TF-IDF vectorizer).
 """
+
 import argparse
 import json
 from pathlib import Path
+
 import joblib
-import numpy as np
-from sklearn.ensemble import VotingClassifier, StackingClassifier
+from sklearn.ensemble import StackingClassifier, VotingClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, roc_auc_score, confusion_matrix
+from sklearn.metrics import (
+    confusion_matrix,
+)
 from sklearn.pipeline import Pipeline
 
-def load_split(path):
-    obj = joblib.load(path)
-    if isinstance(obj, dict):
-        return obj["X_train"], obj["X_test"], np.array(obj["y_train"]), np.array(obj["y_test"])
-    raise ValueError("split_tfidf.joblib should be a dict with X_train,X_test,y_train,y_test")
+from sqli_detector.evaluation import basic_metrics, load_split
 
-def basic_metrics(y_true, y_pred, y_proba=None):
-    m = {}
-    m["accuracy"] = float(accuracy_score(y_true, y_pred))
-    m["precision"] = float(precision_score(y_true, y_pred, zero_division=0))
-    m["recall"] = float(recall_score(y_true, y_pred, zero_division=0))
-    m["f1"] = float(f1_score(y_true, y_pred, zero_division=0))
-    if y_proba is not None:
-        try:
-            m["roc_auc"] = float(roc_auc_score(y_true, y_proba))
-        except Exception:
-            m["roc_auc"] = None
-    else:
-        m["roc_auc"] = None
-    return m
 
 def main():
     parser = argparse.ArgumentParser()
@@ -56,7 +41,7 @@ def main():
     mapping = {
         "lr": ["best_lr_calibrated.joblib", "best_lr.joblib"],
         "rf": ["best_rf_calibrated.joblib", "best_rf.joblib"],
-        "xgb": ["best_xgb.joblib"]
+        "xgb": ["best_xgb.joblib"],
     }
     for label, names in mapping.items():
         for n in names:
@@ -83,7 +68,7 @@ def main():
     voting.fit(X_train, y_train)
     y_pred_v = voting.predict(X_test)
     try:
-        y_proba_v = voting.predict_proba(X_test)[:,1]
+        y_proba_v = voting.predict_proba(X_test)[:, 1]
     except Exception:
         y_proba_v = None
     metrics_v = basic_metrics(y_test, y_pred_v, y_proba_v)
@@ -91,12 +76,18 @@ def main():
 
     # Stacking Classifier (meta: LogisticRegression)
     final_est = ("meta_lr", LogisticRegression(max_iter=2000, solver="lbfgs"))
-    stacking = StackingClassifier(estimators=estimators, final_estimator=final_est[1], stack_method="predict_proba", n_jobs=-1, passthrough=False)
+    stacking = StackingClassifier(
+        estimators=estimators,
+        final_estimator=final_est[1],
+        stack_method="predict_proba",
+        n_jobs=-1,
+        passthrough=False,
+    )
     print("[TRAIN] Fitting StackingClassifier (on training set)...")
     stacking.fit(X_train, y_train)
     y_pred_s = stacking.predict(X_test)
     try:
-        y_proba_s = stacking.predict_proba(X_test)[:,1]
+        y_proba_s = stacking.predict_proba(X_test)[:, 1]
     except Exception:
         y_proba_s = None
     metrics_s = basic_metrics(y_test, y_pred_s, y_proba_s)
@@ -119,21 +110,18 @@ def main():
 
     # Save report
     report = {
-        "voting": {
-            "metrics": metrics_v,
-            "confusion_matrix": cm_v,
-            "estimators": [n for n,_ in estimators]
-        },
+        "voting": {"metrics": metrics_v, "confusion_matrix": cm_v, "estimators": [n for n, _ in estimators]},
         "stacking": {
             "metrics": metrics_s,
             "confusion_matrix": cm_s,
-            "estimators": [n for n,_ in estimators]
-        }
+            "estimators": [n for n, _ in estimators],
+        },
     }
     with open(outdir / "ensemble_report.json", "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
     print("[SAVED] ensemble_report.json")
     print("[DONE] Ensembles built and saved in", outdir)
+
 
 if __name__ == "__main__":
     main()
