@@ -144,3 +144,7 @@ for query, pred, prob in zip(payloads, predictions, proba):
     status = "MALICIEUX (SQLi)" if pred == 1 else "SAIN"
     print(f"Requête : {query}\nStatut : {status} (Probabilité d'attaque : {prob:.4f})\n")
 ```
+
+## Licence
+
+[MIT](LICENSE)
